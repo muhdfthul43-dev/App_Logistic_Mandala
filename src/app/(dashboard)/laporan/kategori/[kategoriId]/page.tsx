@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { StatusBadge } from "@/components/status-badge";
-import { formatRupiah, formatTanggal } from "@/lib/utils";
+import { formatRupiah, formatTanggal, jumlahEfektif, hargaEfektif } from "@/lib/utils";
 
 export default async function LaporanKategoriDetailPage({ params }: { params: Promise<{ kategoriId: string }> }) {
   await requireUserOrRedirect();
@@ -31,6 +31,9 @@ export default async function LaporanKategoriDetailPage({ params }: { params: Pr
 
   const rows = items ?? [];
   const totalEstimasi = rows.reduce((s, i) => s + i.jumlah * (i.master_barang?.harga_estimasi ?? 0), 0);
+  const totalTerealisasi = rows
+    .filter((i) => i.pengajuan?.status === "disetujui")
+    .reduce((s, i) => s + jumlahEfektif(i) * hargaEfektif(i), 0);
 
   return (
     <div className="space-y-6">
@@ -55,14 +58,18 @@ export default async function LaporanKategoriDetailPage({ params }: { params: Pr
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="p-5">
           <p className="text-sm text-ink-muted">Jumlah Baris Pengajuan</p>
           <p className="font-display text-2xl font-semibold text-ink">{rows.length}</p>
         </Card>
         <Card className="p-5">
-          <p className="text-sm text-ink-muted">Total Estimasi</p>
+          <p className="text-sm text-ink-muted">Total Diajukan (estimasi)</p>
           <p className="font-display text-2xl font-semibold text-ink">{formatRupiah(totalEstimasi)}</p>
+        </Card>
+        <Card className="border-accent/30 p-5">
+          <p className="text-sm text-accent">Total Terealisasi</p>
+          <p className="font-display text-2xl font-semibold text-ink">{formatRupiah(totalTerealisasi)}</p>
         </Card>
       </div>
 
@@ -75,32 +82,48 @@ export default async function LaporanKategoriDetailPage({ params }: { params: Pr
               <TableHead>No. Pengajuan</TableHead>
               <TableHead>Barang</TableHead>
               <TableHead>Unit Kerja</TableHead>
-              <TableHead>Jumlah</TableHead>
-              <TableHead>Estimasi</TableHead>
+              <TableHead>Diminta</TableHead>
+              <TableHead>Dipenuhi</TableHead>
+              <TableHead>Nilai</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Tanggal</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((item) => (
-              <TableRow key={item.id}>
-                <TableCell>
-                  <Link href={`/pengajuan/${item.pengajuan?.id}`} className="font-mono text-xs text-accent hover:underline">
-                    {item.pengajuan?.nomor_pengajuan}
-                  </Link>
-                </TableCell>
-                <TableCell className="font-medium">{item.master_barang?.nama}</TableCell>
-                <TableCell className="text-ink-muted">{item.pengajuan?.unit_kerja?.nama ?? "-"}</TableCell>
-                <TableCell>
-                  {item.jumlah} {item.master_barang?.satuan}
-                </TableCell>
-                <TableCell className="text-ink-muted">
-                  {formatRupiah((item.master_barang?.harga_estimasi ?? 0) * item.jumlah)}
-                </TableCell>
-                <TableCell>{item.pengajuan && <StatusBadge status={item.pengajuan.status} />}</TableCell>
-                <TableCell className="text-ink-muted">{formatTanggal(item.pengajuan?.tanggal_pengajuan)}</TableCell>
-              </TableRow>
-            ))}
+            {rows.map((item) => {
+              const beda = item.pengajuan?.status === "disetujui" && jumlahEfektif(item) !== item.jumlah;
+              return (
+                <TableRow key={item.id}>
+                  <TableCell>
+                    <Link href={`/pengajuan/${item.pengajuan?.id}`} className="font-mono text-xs text-accent hover:underline">
+                      {item.pengajuan?.nomor_pengajuan}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="font-medium">{item.master_barang?.nama}</TableCell>
+                  <TableCell className="text-ink-muted">{item.pengajuan?.unit_kerja?.nama ?? "-"}</TableCell>
+                  <TableCell className="text-ink-muted">
+                    {item.jumlah} {item.master_barang?.satuan}
+                  </TableCell>
+                  <TableCell>
+                    <span className="flex items-center gap-1.5">
+                      {item.pengajuan?.status === "disetujui" ? jumlahEfektif(item) : "-"} {item.master_barang?.satuan}
+                      {beda && (
+                        <Badge variant="warn" className="text-[10px]">
+                          Sebagian
+                        </Badge>
+                      )}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-ink-muted">
+                    {item.pengajuan?.status === "disetujui"
+                      ? formatRupiah(jumlahEfektif(item) * hargaEfektif(item))
+                      : formatRupiah(item.jumlah * (item.master_barang?.harga_estimasi ?? 0))}
+                  </TableCell>
+                  <TableCell>{item.pengajuan && <StatusBadge status={item.pengajuan.status} />}</TableCell>
+                  <TableCell className="text-ink-muted">{formatTanggal(item.pengajuan?.tanggal_pengajuan)}</TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

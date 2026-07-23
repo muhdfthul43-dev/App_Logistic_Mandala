@@ -40,3 +40,23 @@ export function formatAngka(value: number | null | undefined): string {
   if (value === null || value === undefined) return "-";
   return new Intl.NumberFormat("id-ID").format(value);
 }
+
+/** Jumlah yang benar-benar dipenuhi — pakai jumlah_disetujui kalau sudah
+ * diproses, kalau belum (masih null) dianggap sama dengan jumlah diajukan. */
+export function jumlahEfektif(item: { jumlah: number; jumlah_disetujui: number | null }): number {
+  return item.jumlah_disetujui ?? item.jumlah;
+}
+
+/** Harga satuan yang dipakai buat estimasi nilai — utamakan harga_aktual
+ * (hasil pengadaan nyata), fallback ke harga_estimasi katalog. */
+export function hargaEfektif(item: {
+  harga_aktual?: number | null;
+  master_barang?: { harga_estimasi: number | null } | null;
+}): number {
+  return item.harga_aktual ?? item.master_barang?.harga_estimasi ?? 0;
+}
+
+/** True kalau item ini dipenuhi lebih sedikit dari yang diminta. */
+export function adaKekurangan(item: { jumlah: number; jumlah_disetujui: number | null }): boolean {
+  return item.jumlah_disetujui !== null && item.jumlah_disetujui < item.jumlah;
+}

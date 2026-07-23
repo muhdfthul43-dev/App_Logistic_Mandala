@@ -8,6 +8,8 @@ export type Tahap = "MAT-001" | "MAT-002" | "MAT-003" | "MAT-004";
 
 export type StatusPengajuan = "berjalan" | "disetujui" | "ditolak";
 
+export type JenisBarang = "habis_pakai" | "aset_tetap";
+
 export type AksiRiwayat =
   | "diajukan"
   | "diverifikasi"
@@ -45,6 +47,7 @@ export interface MasterBarang {
   nama: string;
   kategori_id: string;
   satuan: string;
+  jenis_barang: JenisBarang;
   harga_estimasi: number | null;
   deskripsi: string | null;
   aktif: boolean;
@@ -57,6 +60,7 @@ export interface Pengajuan {
   nomor_pengajuan: string;
   pemohon_id: string;
   unit_kerja_id: string;
+  pengajuan_induk_id: string | null;
   tanggal_pengajuan: string;
   tahap_saat_ini: Tahap;
   status: StatusPengajuan;
@@ -68,6 +72,7 @@ export interface Pengajuan {
   pemohon?: Profile | null;
   unit_kerja?: UnitKerja | null;
   items?: PengajuanItem[];
+  pengajuan_induk?: { id: string; nomor_pengajuan: string } | null;
 }
 
 export interface PengajuanItem {
@@ -75,6 +80,9 @@ export interface PengajuanItem {
   pengajuan_id: string;
   master_barang_id: string;
   jumlah: number;
+  jumlah_disetujui: number | null;
+  harga_aktual: number | null;
+  keterangan_pemenuhan: string | null;
   catatan: string | null;
   created_at: string;
   master_barang?: MasterBarang | null;
@@ -97,6 +105,7 @@ export interface InventarisMasuk {
   pengajuan_item_id: string;
   master_barang_id: string;
   jumlah: number;
+  harga_satuan: number | null;
   tanggal_masuk: string;
   created_at: string;
   master_barang?: MasterBarang | null;
@@ -104,6 +113,11 @@ export interface InventarisMasuk {
 }
 
 // ---------- LABEL & METADATA UNTUK UI ----------
+
+export const JENIS_BARANG_LABEL: Record<JenisBarang, string> = {
+  habis_pakai: "Habis Pakai",
+  aset_tetap: "Aset Tetap",
+};
 
 export const ROLE_LABEL: Record<Role, string> = {
   admin: "Admin",

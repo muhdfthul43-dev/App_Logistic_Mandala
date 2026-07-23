@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FileDown } from "lucide-react";
+import { ArrowLeft, FileDown, GitBranch } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { requireUserOrRedirect } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { StageTracker } from "@/components/stage-tracker";
 import { StatusBadge } from "@/components/status-badge";
-import { formatRupiah, formatTanggal, formatTanggalWaktu } from "@/lib/utils";
+import { formatTanggal, formatTanggalWaktu, jumlahEfektif } from "@/lib/utils";
 import { ROLE_LABEL, TAHAP_PENANGGUNG_JAWAB, type Pengajuan, type PengajuanItem, type RiwayatPengajuan } from "@/lib/types";
-import { ApprovalActions } from "./approval-actions";
+import { PengajuanItemsPanel } from "./pengajuan-items-panel";
+import { SusulanBanner } from "./susulan-banner";
 import { CancelButton } from "./cancel-button";
 
 export default async function PengajuanDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -20,14 +20,14 @@ export default async function PengajuanDetailPage({ params }: { params: Promise<
 
   const { data: pengajuanRaw } = await supabase
     .from("pengajuan")
-    .select("*, pemohon:pemohon_id(full_name), unit_kerja:unit_kerja_id(nama)")
+    .select("*, pemohon:pemohon_id(full_name), unit_kerja:unit_kerja_id(nama), pengajuan_induk:pengajuan_induk_id(id, nomor_pengajuan)")
     .eq("id", id)
     .single();
 
   if (!pengajuanRaw) notFound();
   const pengajuan = pengajuanRaw as unknown as Pengajuan;
 
-  const [{ data: items }, { data: riwayat }] = await Promise.all([
+  const [{ data: items }, { data: riwayat }, { data: susulanList }] = await Promise.all([
     supabase
       .from("pengajuan_item")
       .select("*, master_barang:master_barang_id(nama, satuan, harga_estimasi, kategori:kategori_id(nama))")
@@ -37,19 +37,23 @@ export default async function PengajuanDetailPage({ params }: { params: Promise<
       .select("*, aktor:aktor_id(full_name)")
       .eq("pengajuan_id", id)
       .order("created_at", { ascending: true }),
+    supabase.from("pengajuan").select("id, nomor_pengajuan").eq("pengajuan_induk_id", id),
   ]);
 
   const daftarItem = (items ?? []) as unknown as PengajuanItem[];
-  const totalEstimasi = daftarItem.reduce(
-    (sum, item) => sum + item.jumlah * (item.master_barang?.harga_estimasi ?? 0),
-    0
-  );
 
   const bolehBertindak =
     pengajuan.status === "berjalan" &&
     TAHAP_PENANGGUNG_JAWAB[pengajuan.tahap_saat_ini].includes(profile.role);
 
   const bolehBatalkan = pengajuan.status === "berjalan" && pengajuan.pemohon_id === profile.id;
+
+  const jumlahKekurangan = daftarItem.filter((item) => jumlahEfektif(item) < item.jumlah).length;
+  const bisaBuatSusulan =
+    pengajuan.status === "disetujui" &&
+    jumlahKekurangan > 0 &&
+    (susulanList ?? []).length === 0 &&
+    (pengajuan.pemohon_id === profile.id || ["admin", "staff_logistik", "pimpinan"].includes(profile.role));
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -66,6 +70,15 @@ export default async function PengajuanDetailPage({ params }: { params: Promise<
               Diajukan oleh <span className="font-medium text-ink">{pengajuan.pemohon?.full_name}</span> ·{" "}
               {pengajuan.unit_kerja?.nama} · {formatTanggal(pengajuan.tanggal_pengajuan)}
             </p>
+            {pengajuan.pengajuan_induk && (
+              <Link
+                href={`/pengajuan/${pengajuan.pengajuan_induk.id}`}
+                className="mt-1 inline-flex items-center gap-1.5 text-xs text-accent hover:underline"
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                Susulan dari {pengajuan.pengajuan_induk.nomor_pengajuan}
+              </Link>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={pengajuan.status} />
@@ -92,50 +105,33 @@ export default async function PengajuanDetailPage({ params }: { params: Promise<
         </Card>
       )}
 
+      {bisaBuatSusulan && <SusulanBanner pengajuanId={pengajuan.id} kekuranganCount={jumlahKekurangan} />}
+
+      {susulanList && susulanList.length > 0 && (
+        <Card className="flex items-center gap-2 border-accent/30 bg-accent-soft p-4">
+          <GitBranch className="h-4 w-4 shrink-0 text-accent" />
+          <p className="text-sm text-ink">
+            Ada pengajuan susulan:{" "}
+            {susulanList.map((s, i) => (
+              <span key={s.id}>
+                <Link href={`/pengajuan/${s.id}`} className="font-medium text-accent hover:underline">
+                  {s.nomor_pengajuan}
+                </Link>
+                {i < susulanList.length - 1 ? ", " : ""}
+              </span>
+            ))}
+          </p>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Daftar Barang Diajukan</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Barang</TableHead>
-                    <TableHead>Kategori</TableHead>
-                    <TableHead>Jumlah</TableHead>
-                    <TableHead>Estimasi</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {daftarItem.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell>
-                        <p className="font-medium">{item.master_barang?.nama}</p>
-                        {item.catatan && <p className="text-xs text-ink-muted">{item.catatan}</p>}
-                      </TableCell>
-                      <TableCell className="text-ink-muted">{item.master_barang?.kategori?.nama ?? "-"}</TableCell>
-                      <TableCell>
-                        {item.jumlah} {item.master_barang?.satuan}
-                      </TableCell>
-                      <TableCell className="text-ink-muted">
-                        {formatRupiah((item.master_barang?.harga_estimasi ?? 0) * item.jumlah)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              {totalEstimasi > 0 && (
-                <div className="flex justify-end border-t border-border px-4 py-3">
-                  <p className="text-sm">
-                    <span className="text-ink-muted">Total estimasi: </span>
-                    <span className="font-semibold text-ink">{formatRupiah(totalEstimasi)}</span>
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          <PengajuanItemsPanel
+            pengajuanId={pengajuan.id}
+            tahap={pengajuan.tahap_saat_ini}
+            items={daftarItem}
+            editable={bolehBertindak}
+          />
 
           {pengajuan.catatan_pemohon && (
             <Card>
@@ -169,10 +165,6 @@ export default async function PengajuanDetailPage({ params }: { params: Promise<
         </div>
 
         <div className="space-y-6">
-          {bolehBertindak && (
-            <ApprovalActions pengajuanId={pengajuan.id} tahap={pengajuan.tahap_saat_ini} />
-          )}
-
           <Card>
             <CardHeader>
               <CardTitle>Info Tahap</CardTitle>

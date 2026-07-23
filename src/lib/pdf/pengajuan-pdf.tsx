@@ -1,6 +1,6 @@
 import { Document, Page, View, Text } from "@react-pdf/renderer";
 import { pdfStyles, KopSurat, PdfFooter } from "./styles";
-import { formatRupiah, formatTanggal, formatTanggalWaktu } from "@/lib/utils";
+import { formatRupiah, formatTanggal, formatTanggalWaktu, jumlahEfektif, hargaEfektif } from "@/lib/utils";
 import { TAHAP_LABEL, type Pengajuan, type PengajuanItem, type RiwayatPengajuan } from "@/lib/types";
 
 export function PengajuanPdf({
@@ -12,7 +12,11 @@ export function PengajuanPdf({
   items: PengajuanItem[];
   riwayat: RiwayatPengajuan[];
 }) {
-  const total = items.reduce((sum, i) => sum + i.jumlah * (i.master_barang?.harga_estimasi ?? 0), 0);
+  const sudahDiproses = pengajuan.status === "disetujui";
+  const total = items.reduce(
+    (sum, i) => sum + (sudahDiproses ? jumlahEfektif(i) * hargaEfektif(i) : i.jumlah * (i.master_barang?.harga_estimasi ?? 0)),
+    0
+  );
 
   return (
     <Document title={`Pengajuan ${pengajuan.nomor_pengajuan}`}>
@@ -45,6 +49,12 @@ export function PengajuanPdf({
           <Text style={pdfStyles.metaLabel}>Status</Text>
           <Text style={pdfStyles.metaValue}>: {pengajuan.status.toUpperCase()}</Text>
         </View>
+        {pengajuan.pengajuan_induk && (
+          <View style={pdfStyles.metaRow}>
+            <Text style={pdfStyles.metaLabel}>Susulan Dari</Text>
+            <Text style={pdfStyles.metaValue}>: {pengajuan.pengajuan_induk.nomor_pengajuan}</Text>
+          </View>
+        )}
         {pengajuan.catatan_pemohon && (
           <View style={pdfStyles.metaRow}>
             <Text style={pdfStyles.metaLabel}>Catatan Pemohon</Text>
@@ -55,28 +65,34 @@ export function PengajuanPdf({
         <Text style={pdfStyles.sectionTitle}>Daftar Barang</Text>
         <View style={pdfStyles.table}>
           <View style={pdfStyles.tableHeaderRow}>
-            <Text style={[pdfStyles.th, { width: "40%" }]}>Nama Barang</Text>
-            <Text style={[pdfStyles.th, { width: "20%" }]}>Kategori</Text>
-            <Text style={[pdfStyles.th, { width: "15%" }]}>Jumlah</Text>
-            <Text style={[pdfStyles.th, { width: "25%" }]}>Estimasi</Text>
+            <Text style={[pdfStyles.th, { width: "28%" }]}>Nama Barang</Text>
+            <Text style={[pdfStyles.th, { width: "15%" }]}>Kategori</Text>
+            <Text style={[pdfStyles.th, { width: "12%" }]}>Diminta</Text>
+            <Text style={[pdfStyles.th, { width: "12%" }]}>Dipenuhi</Text>
+            <Text style={[pdfStyles.th, { width: "16%" }]}>Nilai</Text>
+            <Text style={[pdfStyles.th, { width: "17%" }]}>Keterangan</Text>
           </View>
           {items.map((item) => (
             <View key={item.id} style={pdfStyles.tableRow}>
-              <Text style={[pdfStyles.td, { width: "40%" }]}>{item.master_barang?.nama}</Text>
-              <Text style={[pdfStyles.td, { width: "20%" }]}>{item.master_barang?.kategori?.nama ?? "-"}</Text>
-              <Text style={[pdfStyles.td, { width: "15%" }]}>
+              <Text style={[pdfStyles.td, { width: "28%" }]}>{item.master_barang?.nama}</Text>
+              <Text style={[pdfStyles.td, { width: "15%" }]}>{item.master_barang?.kategori?.nama ?? "-"}</Text>
+              <Text style={[pdfStyles.td, { width: "12%" }]}>
                 {item.jumlah} {item.master_barang?.satuan}
               </Text>
-              <Text style={[pdfStyles.td, { width: "25%" }]}>
-                {formatRupiah((item.master_barang?.harga_estimasi ?? 0) * item.jumlah)}
+              <Text style={[pdfStyles.td, { width: "12%" }]}>
+                {sudahDiproses ? `${jumlahEfektif(item)} ${item.master_barang?.satuan}` : "-"}
               </Text>
+              <Text style={[pdfStyles.td, { width: "16%" }]}>
+                {formatRupiah(sudahDiproses ? jumlahEfektif(item) * hargaEfektif(item) : item.jumlah * (item.master_barang?.harga_estimasi ?? 0))}
+              </Text>
+              <Text style={[pdfStyles.td, { width: "17%", fontSize: 7.5 }]}>{item.keterangan_pemenuhan ?? "-"}</Text>
             </View>
           ))}
           <View style={pdfStyles.tableRow}>
-            <Text style={[pdfStyles.td, { width: "75%", fontFamily: "Helvetica-Bold", textAlign: "right" }]}>
-              Total Estimasi
+            <Text style={[pdfStyles.td, { width: "67%", fontFamily: "Helvetica-Bold", textAlign: "right" }]}>
+              {sudahDiproses ? "Total Terealisasi" : "Total Estimasi"}
             </Text>
-            <Text style={[pdfStyles.td, { width: "25%", fontFamily: "Helvetica-Bold" }]}>{formatRupiah(total)}</Text>
+            <Text style={[pdfStyles.td, { width: "33%", fontFamily: "Helvetica-Bold" }]}>{formatRupiah(total)}</Text>
           </View>
         </View>
 

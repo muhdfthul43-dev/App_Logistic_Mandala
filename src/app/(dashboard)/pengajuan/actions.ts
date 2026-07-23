@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/permissions";
 import { generateNomorPengajuan } from "@/lib/kode-pengajuan";
+import { jumlahEfektif, hargaEfektif } from "@/lib/utils";
 import { TAHAP_PENANGGUNG_JAWAB, TAHAP_URUTAN, type AksiRiwayat, type Tahap } from "@/lib/types";
 
 export type ActionResult = { error: string | null; pengajuanId?: string };
@@ -20,6 +21,17 @@ const buatPengajuanSchema = z.object({
   catatan_pemohon: z.string().optional(),
   items: z.array(itemSchema).min(1, "Minimal satu barang harus diajukan."),
 });
+
+const penyesuaianSchema = z.array(
+  z.object({
+    itemId: z.string().uuid(),
+    jumlahDisetujui: z.number().int().min(0),
+    keteranganPemenuhan: z.string().optional(),
+    hargaAktual: z.number().min(0).optional(),
+  })
+);
+
+export type PenyesuaianItem = z.infer<typeof penyesuaianSchema>[number];
 
 // ----------------------------------------------------------------------------
 // Buat pengajuan baru — siapa pun yang login boleh mengajukan (MAT-001).
@@ -100,18 +112,24 @@ export async function buatPengajuan(formData: FormData): Promise<ActionResult> {
 // Setuju / tolak di tahap mana pun (MAT-002, MAT-003, MAT-004). Tahap &
 // role penanggung jawab ditentukan otomatis dari data pengajuan saat ini —
 // jadi satu fungsi ini menjalankan seluruh state machine MAT-002..004.
+//
+// `penyesuaian` (opsional) membawa perubahan jumlah_disetujui / harga_aktual
+// / keterangan_pemenuhan per item — dipakai saat mis. stok penjual cuma
+// tersedia sebagian. Diterapkan SEBELUM status/tahap berubah, supaya kalau
+// ini tahap akhir (MAT-004), Inventaris Masuk mencatat jumlah yang benar.
 // ----------------------------------------------------------------------------
 export async function tindakanPengajuan(
   pengajuanId: string,
   aksi: "setuju" | "tolak",
-  catatan: string
+  catatan: string,
+  penyesuaian?: PenyesuaianItem[]
 ): Promise<ActionResult> {
   const profile = await requireUser();
   const supabase = await createClient();
 
   const { data: pengajuan, error: fetchError } = await supabase
     .from("pengajuan")
-    .select("*, items:pengajuan_item(*)")
+    .select("*, items:pengajuan_item(id)")
     .eq("id", pengajuanId)
     .single();
 
@@ -126,6 +144,33 @@ export async function tindakanPengajuan(
   const berwenang = TAHAP_PENANGGUNG_JAWAB[tahapSekarang];
   if (!berwenang.includes(profile.role)) {
     return { error: `Hanya ${berwenang.join(" / ")} yang berwenang bertindak pada tahap ${tahapSekarang}.` };
+  }
+
+  // Terapkan penyesuaian per-item (kalau ada) — ini yang mendukung kasus
+  // "stok penjual cuma separuh, sisanya menyusul".
+  if (penyesuaian && penyesuaian.length > 0) {
+    const parsedPenyesuaian = penyesuaianSchema.safeParse(penyesuaian);
+    if (!parsedPenyesuaian.success) {
+      return { error: "Data penyesuaian barang tidak valid." };
+    }
+    const itemIdsMilikPengajuanIni = new Set((pengajuan.items ?? []).map((i: { id: string }) => i.id));
+
+    for (const p of parsedPenyesuaian.data) {
+      if (!itemIdsMilikPengajuanIni.has(p.itemId)) continue; // abaikan id nyasar
+      const { error: updateError } = await supabase
+        .from("pengajuan_item")
+        .update({
+          jumlah_disetujui: p.jumlahDisetujui,
+          keterangan_pemenuhan: p.keteranganPemenuhan?.trim() || null,
+          harga_aktual: p.hargaAktual ?? null,
+        })
+        .eq("id", p.itemId)
+        .eq("pengajuan_id", pengajuanId);
+
+      if (updateError) {
+        return { error: "Gagal menyimpan penyesuaian barang: " + updateError.message };
+      }
+    }
   }
 
   if (aksi === "tolak") {
@@ -160,16 +205,31 @@ export async function tindakanPengajuan(
   if (isTahapAkhir) {
     await supabase.from("pengajuan").update({ status: "disetujui" }).eq("id", pengajuanId);
 
-    const items = (pengajuan.items ?? []) as { id: string; master_barang_id: string; jumlah: number }[];
-    if (items.length > 0) {
-      await supabase.from("inventaris_masuk").insert(
-        items.map((item) => ({
+    // Ambil ulang item dengan jumlah_disetujui/harga_aktual TERBARU (bukan
+    // dari `pengajuan.items` di atas yang cuma berisi id, atau yang sudah
+    // basi kalau ada penyesuaian barusan) supaya Inventaris Masuk selalu
+    // mencatat angka yang benar-benar terealisasi.
+    const { data: itemsTerbaru } = await supabase
+      .from("pengajuan_item")
+      .select("id, master_barang_id, jumlah, jumlah_disetujui, harga_aktual, master_barang:master_barang_id(harga_estimasi)")
+      .eq("pengajuan_id", pengajuanId);
+
+    const rows = (itemsTerbaru ?? [])
+      .map((item) => {
+        const jumlah = jumlahEfektif(item);
+        if (jumlah <= 0) return null; // barang yang batal total tidak perlu masuk ledger
+        return {
           pengajuan_id: pengajuanId,
           pengajuan_item_id: item.id,
           master_barang_id: item.master_barang_id,
-          jumlah: item.jumlah,
-        }))
-      );
+          jumlah,
+          harga_satuan: hargaEfektif(item as unknown as Parameters<typeof hargaEfektif>[0]),
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
+
+    if (rows.length > 0) {
+      await supabase.from("inventaris_masuk").insert(rows);
     }
     revalidatePath("/inventaris");
   } else {
@@ -189,6 +249,87 @@ export async function tindakanPengajuan(
   revalidatePath("/pengajuan");
   revalidatePath("/dashboard");
   return { error: null, pengajuanId };
+}
+
+// ----------------------------------------------------------------------------
+// Buat pengajuan susulan dari pengajuan yang sudah disetujui tapi ada
+// kekurangan (jumlah_disetujui < jumlah pada salah satu barangnya) — mis.
+// stok penjual waktu itu cuma separuh. Hanya berisi sisa kekurangannya,
+// tertaut ke pengajuan asal lewat pengajuan_induk_id, dan tetap atas nama
+// pemohon asal (siapa pun — pemohon sendiri atau staf — boleh men-trigger).
+// ----------------------------------------------------------------------------
+export async function buatPengajuanSusulan(pengajuanIndukId: string): Promise<ActionResult> {
+  const profile = await requireUser();
+  const supabase = await createClient();
+
+  const { data: induk } = await supabase
+    .from("pengajuan")
+    .select("*, items:pengajuan_item(*)")
+    .eq("id", pengajuanIndukId)
+    .single();
+
+  if (!induk) return { error: "Pengajuan asal tidak ditemukan." };
+  if (induk.pemohon_id !== profile.id && !["admin", "staff_logistik", "pimpinan"].includes(profile.role)) {
+    return { error: "Anda tidak berwenang membuat susulan dari pengajuan ini." };
+  }
+  if (induk.status !== "disetujui") {
+    return { error: "Pengajuan susulan hanya bisa dibuat dari pengajuan yang sudah disetujui penuh prosesnya." };
+  }
+
+  type ItemInduk = { master_barang_id: string; jumlah: number; jumlah_disetujui: number | null };
+  const kekurangan = ((induk.items ?? []) as ItemInduk[])
+    .map((item) => ({ master_barang_id: item.master_barang_id, sisa: item.jumlah - jumlahEfektif(item) }))
+    .filter((item) => item.sisa > 0);
+
+  if (kekurangan.length === 0) {
+    return { error: "Tidak ada kekurangan pada pengajuan ini — semua barang sudah dipenuhi penuh." };
+  }
+
+  const nomorPengajuan = await generateNomorPengajuan();
+
+  const { data: pengajuanBaru, error: insertError } = await supabase
+    .from("pengajuan")
+    .insert({
+      nomor_pengajuan: nomorPengajuan,
+      pemohon_id: induk.pemohon_id,
+      unit_kerja_id: induk.unit_kerja_id,
+      pengajuan_induk_id: induk.id,
+      perihal: `Susulan dari ${induk.nomor_pengajuan}: ${induk.perihal}`,
+      catatan_pemohon: `Dibuat sebagai kelanjutan dari ${induk.nomor_pengajuan} yang belum terpenuhi seluruhnya.`,
+      tahap_saat_ini: "MAT-002" satisfies Tahap,
+      status: "berjalan",
+    })
+    .select("id")
+    .single();
+
+  if (insertError || !pengajuanBaru) {
+    return { error: "Gagal membuat pengajuan susulan: " + (insertError?.message ?? "unknown error") };
+  }
+
+  const { error: itemsError } = await supabase.from("pengajuan_item").insert(
+    kekurangan.map((k) => ({
+      pengajuan_id: pengajuanBaru.id,
+      master_barang_id: k.master_barang_id,
+      jumlah: k.sisa,
+    }))
+  );
+
+  if (itemsError) {
+    return { error: "Gagal menyimpan detail barang susulan: " + itemsError.message };
+  }
+
+  await supabase.from("riwayat_pengajuan").insert({
+    pengajuan_id: pengajuanBaru.id,
+    tahap: "MAT-001",
+    aksi: "diajukan" satisfies AksiRiwayat,
+    aktor_id: profile.id,
+    catatan: `Dibuat otomatis sebagai susulan dari ${induk.nomor_pengajuan}.`,
+  });
+
+  revalidatePath("/pengajuan");
+  revalidatePath(`/pengajuan/${pengajuanIndukId}`);
+  revalidatePath("/dashboard");
+  return { error: null, pengajuanId: pengajuanBaru.id };
 }
 
 // ----------------------------------------------------------------------------

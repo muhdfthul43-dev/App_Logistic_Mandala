@@ -64,24 +64,26 @@ begin
       (v_pengajuan_2, 'MAT-003', 'diproses', v_pemohon, 'Stok tidak tersedia, perlu pengadaan baru.');
   end if;
 
-  -- Pengajuan 3: sudah selesai & disetujui penuh (contoh yang masuk Inventaris)
+  -- Pengajuan 3: sudah selesai & disetujui, TAPI cuma terpenuhi sebagian
+  -- (contoh kasus stok penjual terbatas) — ini yang jadi contoh fitur
+  -- pemenuhan sebagian & harga aktual.
   if not exists (select 1 from public.pengajuan where nomor_pengajuan = 'PGJ-2026-0003') then
     insert into public.pengajuan (nomor_pengajuan, pemohon_id, unit_kerja_id, tahap_saat_ini, status, perihal, catatan_pemohon)
     values ('PGJ-2026-0003', v_pemohon, v_unit, 'MAT-004', 'disetujui', 'Kursi kerja tambahan ruang staf', 'Kursi lama sudah rusak berat.')
     returning id into v_pengajuan_3;
 
-    insert into public.pengajuan_item (pengajuan_id, master_barang_id, jumlah)
-    values (v_pengajuan_3, v_barang_kursi, 3)
+    insert into public.pengajuan_item (pengajuan_id, master_barang_id, jumlah, jumlah_disetujui, harga_aktual, keterangan_pemenuhan)
+    values (v_pengajuan_3, v_barang_kursi, 5, 3, 680000, 'Stok penjual cuma tersedia 3 unit, sisa 2 unit menyusul bulan depan.')
     returning id into v_item_id;
 
     insert into public.riwayat_pengajuan (pengajuan_id, tahap, aksi, aktor_id, catatan) values
       (v_pengajuan_3, 'MAT-001', 'diajukan', v_pemohon, 'Pengajuan dibuat.'),
       (v_pengajuan_3, 'MAT-002', 'diverifikasi', v_pemohon, 'Disetujui, diteruskan ke pemrosesan.'),
-      (v_pengajuan_3, 'MAT-003', 'diproses', v_pemohon, 'Tersedia dari rekanan, siap diadakan.'),
-      (v_pengajuan_3, 'MAT-004', 'disetujui', v_pemohon, 'Disetujui, dana tersedia.');
+      (v_pengajuan_3, 'MAT-003', 'diproses', v_pemohon, 'Stok penjual cuma 3 unit, sisanya menyusul.'),
+      (v_pengajuan_3, 'MAT-004', 'disetujui', v_pemohon, 'Disetujui, dana tersedia untuk 3 unit.');
 
-    insert into public.inventaris_masuk (pengajuan_id, pengajuan_item_id, master_barang_id, jumlah)
-    values (v_pengajuan_3, v_item_id, v_barang_kursi, 3);
+    insert into public.inventaris_masuk (pengajuan_id, pengajuan_item_id, master_barang_id, jumlah, harga_satuan)
+    values (v_pengajuan_3, v_item_id, v_barang_kursi, 3, 680000);
   end if;
 
   raise notice 'Seed data pengajuan selesai dibuat untuk pemohon %', v_pemohon;

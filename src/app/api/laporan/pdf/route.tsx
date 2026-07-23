@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   if (jenis === "pengajuan") {
     const { data: pengajuan } = await supabase
       .from("pengajuan")
-      .select("*, pemohon:pemohon_id(full_name), unit_kerja:unit_kerja_id(nama)")
+      .select("*, pemohon:pemohon_id(full_name), unit_kerja:unit_kerja_id(nama), pengajuan_induk:pengajuan_induk_id(id, nomor_pengajuan)")
       .eq("id", id)
       .single();
 
@@ -98,8 +98,21 @@ export async function GET(request: NextRequest) {
       .eq("unit_kerja_id", id)
       .order("tanggal_pengajuan", { ascending: false });
 
+    const idDisetujui = (pengajuanList ?? []).filter((p) => p.status === "disetujui").map((p) => p.id);
+    let totalTerealisasi = 0;
+    if (idDisetujui.length > 0) {
+      const { data: inventarisRows } = await supabase
+        .from("inventaris_masuk")
+        .select("jumlah, harga_satuan, master_barang:master_barang_id(harga_estimasi)")
+        .in("pengajuan_id", idDisetujui);
+      totalTerealisasi = (inventarisRows ?? []).reduce(
+        (s, r) => s + r.jumlah * (r.harga_satuan ?? (r.master_barang as unknown as { harga_estimasi: number | null } | null)?.harga_estimasi ?? 0),
+        0
+      );
+    }
+
     const buffer = await renderToBuffer(
-      <LaporanUnitPdf unit={unit} pengajuanList={(pengajuanList ?? []) as unknown as Pengajuan[]} />
+      <LaporanUnitPdf unit={unit} pengajuanList={(pengajuanList ?? []) as unknown as Pengajuan[]} totalTerealisasi={totalTerealisasi} />
     );
 
     return new NextResponse(new Uint8Array(buffer), {

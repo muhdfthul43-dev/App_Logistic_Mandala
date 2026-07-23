@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ClipboardList, Clock3, CheckCircle2, XCircle } from "lucide-react";
+import { ClipboardList, Wallet, CheckCircle2, XCircle, TrendingUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { requireUserOrRedirect } from "@/lib/permissions";
 import { StatCard } from "@/components/stat-card";
@@ -8,8 +8,12 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { StageTrackerMini } from "@/components/stage-tracker";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import { formatTanggal } from "@/lib/utils";
+import { formatRupiah, formatTanggal } from "@/lib/utils";
 import type { Pengajuan, Tahap } from "@/lib/types";
+
+function nilaiInventaris(rows: { jumlah: number; harga_satuan: number | null; master_barang: { harga_estimasi: number | null } | null }[]) {
+  return rows.reduce((sum, row) => sum + row.jumlah * (row.harga_satuan ?? row.master_barang?.harga_estimasi ?? 0), 0);
+}
 
 export default async function DashboardPage() {
   const profile = await requireUserOrRedirect();
@@ -19,29 +23,37 @@ export default async function DashboardPage() {
   startOfMonth.setDate(1);
   startOfMonth.setHours(0, 0, 0, 0);
 
-  const [{ count: aktifCount }, { count: disetujuiBulanIni }, { count: ditolakBulanIni }, { data: barangMasukBulanIni }] =
-    await Promise.all([
-      supabase.from("pengajuan").select("id", { count: "exact", head: true }).eq("status", "berjalan"),
-      supabase
-        .from("pengajuan")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "disetujui")
-        .gte("updated_at", startOfMonth.toISOString()),
-      supabase
-        .from("pengajuan")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "ditolak")
-        .gte("updated_at", startOfMonth.toISOString()),
-      supabase
-        .from("inventaris_masuk")
-        .select("jumlah, master_barang:master_barang_id(harga_estimasi)")
-        .gte("tanggal_masuk", startOfMonth.toISOString().slice(0, 10)),
-    ]);
+  const [
+    { count: aktifCount },
+    { count: disetujuiBulanIni },
+    { count: ditolakBulanIni },
+    { data: barangMasukBulanIni },
+    { data: barangMasukSemua },
+  ] = await Promise.all([
+    supabase.from("pengajuan").select("id", { count: "exact", head: true }).eq("status", "berjalan"),
+    supabase
+      .from("pengajuan")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "disetujui")
+      .gte("updated_at", startOfMonth.toISOString()),
+    supabase
+      .from("pengajuan")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "ditolak")
+      .gte("updated_at", startOfMonth.toISOString()),
+    supabase
+      .from("inventaris_masuk")
+      .select("jumlah, harga_satuan, master_barang:master_barang_id(harga_estimasi)")
+      .gte("tanggal_masuk", startOfMonth.toISOString().slice(0, 10)),
+    supabase.from("inventaris_masuk").select("jumlah, harga_satuan, master_barang:master_barang_id(harga_estimasi)"),
+  ]);
 
-  const nilaiMasukBulanIni = (barangMasukBulanIni ?? []).reduce((sum, row) => {
-    const barang = row.master_barang as unknown as { harga_estimasi: number | null } | null;
-    return sum + row.jumlah * (barang?.harga_estimasi ?? 0);
-  }, 0);
+  const nilaiMasukBulanIni = nilaiInventaris(
+    (barangMasukBulanIni ?? []) as unknown as Parameters<typeof nilaiInventaris>[0]
+  );
+  const nilaiTerealisasiKeseluruhan = nilaiInventaris(
+    (barangMasukSemua ?? []) as unknown as Parameters<typeof nilaiInventaris>[0]
+  );
 
   const isPenanggungJawab = profile.role === "staff_logistik" || profile.role === "pimpinan" || profile.role === "admin";
 
@@ -82,21 +94,26 @@ export default async function DashboardPage() {
         <p className="text-sm text-ink-muted">Berikut ringkasan aktivitas logistik hari ini.</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard label="Pengajuan Berjalan" value={aktifCount ?? 0} icon={ClipboardList} tone="accent" />
-        <StatCard
-          label="Disetujui Bulan Ini"
-          value={disetujuiBulanIni ?? 0}
-          icon={CheckCircle2}
-          tone="good"
-        />
+        <StatCard label="Disetujui Bulan Ini" value={disetujuiBulanIni ?? 0} icon={CheckCircle2} tone="good" />
         <StatCard label="Ditolak Bulan Ini" value={ditolakBulanIni ?? 0} icon={XCircle} tone="bad" />
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <StatCard
-          label="Nilai Barang Masuk"
-          value={new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(nilaiMasukBulanIni)}
-          icon={Clock3}
+          label="Nominal Terealisasi Bulan Ini"
+          value={formatRupiah(nilaiMasukBulanIni)}
+          icon={Wallet}
           tone="warn"
-          hint="Bulan berjalan"
+          hint="Barang yang sudah masuk Inventaris bulan berjalan"
+        />
+        <StatCard
+          label="Nominal Terealisasi Keseluruhan"
+          value={formatRupiah(nilaiTerealisasiKeseluruhan)}
+          icon={TrendingUp}
+          tone="accent"
+          hint="Total sepanjang waktu, dari semua pengajuan yang sudah disetujui"
         />
       </div>
 

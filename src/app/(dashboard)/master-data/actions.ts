@@ -69,6 +69,7 @@ export async function tambahMasterBarang(formData: FormData): Promise<ActionResu
   const nama = String(formData.get("nama") || "").trim();
   const kategoriId = String(formData.get("kategori_id") || "");
   const satuan = String(formData.get("satuan") || "Pcs").trim();
+  const jenisBarang = String(formData.get("jenis_barang") || "habis_pakai");
   const hargaRaw = String(formData.get("harga_estimasi") || "");
   const hargaEstimasi = hargaRaw ? Number(hargaRaw) : null;
 
@@ -76,7 +77,7 @@ export async function tambahMasterBarang(formData: FormData): Promise<ActionResu
 
   const { error } = await supabase
     .from("master_barang")
-    .insert({ nama, kategori_id: kategoriId, satuan, harga_estimasi: hargaEstimasi });
+    .insert({ nama, kategori_id: kategoriId, satuan, jenis_barang: jenisBarang, harga_estimasi: hargaEstimasi });
 
   if (error) return { error: error.message };
 

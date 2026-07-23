@@ -1,9 +1,17 @@
 import { Document, Page, View, Text } from "@react-pdf/renderer";
 import { pdfStyles, KopSurat, PdfFooter } from "./styles";
-import { formatTanggal } from "@/lib/utils";
+import { formatRupiah, formatTanggal } from "@/lib/utils";
 import { STATUS_LABEL, TAHAP_LABEL, type Pengajuan, type UnitKerja } from "@/lib/types";
 
-export function LaporanUnitPdf({ unit, pengajuanList }: { unit: UnitKerja; pengajuanList: Pengajuan[] }) {
+export function LaporanUnitPdf({
+  unit,
+  pengajuanList,
+  totalTerealisasi,
+}: {
+  unit: UnitKerja;
+  pengajuanList: Pengajuan[];
+  totalTerealisasi: number;
+}) {
   const disetujui = pengajuanList.filter((p) => p.status === "disetujui").length;
   const ditolak = pengajuanList.filter((p) => p.status === "ditolak").length;
   const berjalan = pengajuanList.filter((p) => p.status === "berjalan").length;
@@ -28,6 +36,10 @@ export function LaporanUnitPdf({ unit, pengajuanList }: { unit: UnitKerja; penga
           <Text style={pdfStyles.metaValue}>
             : {disetujui} disetujui · {berjalan} berjalan · {ditolak} ditolak
           </Text>
+        </View>
+        <View style={pdfStyles.metaRow}>
+          <Text style={pdfStyles.metaLabel}>Total Terealisasi</Text>
+          <Text style={pdfStyles.metaValue}>: {formatRupiah(totalTerealisasi)}</Text>
         </View>
 
         <View style={[pdfStyles.table, { marginTop: 14 }]}>

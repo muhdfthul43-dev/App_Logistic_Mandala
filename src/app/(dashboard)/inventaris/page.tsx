@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { formatRupiah, formatTanggal } from "@/lib/utils";
+import { JENIS_BARANG_LABEL, type JenisBarang } from "@/lib/types";
 
 export default async function InventarisPage() {
   await requireUserOrRedirect();
@@ -14,19 +15,20 @@ export default async function InventarisPage() {
   const { data: rows } = await supabase
     .from("inventaris_masuk")
     .select(
-      "*, master_barang:master_barang_id(nama, satuan, harga_estimasi, kategori:kategori_id(nama, kode_prefix)), pengajuan:pengajuan_id(nomor_pengajuan, unit_kerja:unit_kerja_id(nama))"
+      "*, master_barang:master_barang_id(nama, satuan, harga_estimasi, jenis_barang, kategori:kategori_id(nama, kode_prefix)), pengajuan:pengajuan_id(nomor_pengajuan, unit_kerja:unit_kerja_id(nama))"
     )
     .order("tanggal_masuk", { ascending: false });
 
   const list = rows ?? [];
-  const totalNilai = list.reduce((s, r) => s + r.jumlah * (r.master_barang?.harga_estimasi ?? 0), 0);
+  const totalNilai = list.reduce((s, r) => s + r.jumlah * (r.harga_satuan ?? r.master_barang?.harga_estimasi ?? 0), 0);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-semibold text-ink">Inventaris Masuk</h1>
         <p className="text-sm text-ink-muted">
-          Barang yang sudah lolos persetujuan akhir (MAT-004) dan tercatat masuk ke inventaris.
+          Barang yang sudah lolos persetujuan akhir (MAT-004) dan tercatat masuk ke inventaris. Harga yang
+          ditampilkan adalah harga aktual saat diterima (kalau diisi), bukan estimasi katalog.
         </p>
       </div>
 
@@ -57,6 +59,7 @@ export default async function InventarisPage() {
             <TableRow>
               <TableHead>Barang</TableHead>
               <TableHead>Kategori</TableHead>
+              <TableHead>Jenis</TableHead>
               <TableHead>Jumlah</TableHead>
               <TableHead>Asal Pengajuan</TableHead>
               <TableHead>Unit Kerja</TableHead>
@@ -72,6 +75,13 @@ export default async function InventarisPage() {
                   <Badge variant="accent">{r.master_barang?.kategori?.kode_prefix}</Badge>
                 </TableCell>
                 <TableCell>
+                  {r.master_barang?.jenis_barang && (
+                    <Badge variant={r.master_barang.jenis_barang === "aset_tetap" ? "accent" : "neutral"}>
+                      {JENIS_BARANG_LABEL[r.master_barang.jenis_barang as JenisBarang]}
+                    </Badge>
+                  )}
+                </TableCell>
+                <TableCell>
                   {r.jumlah} {r.master_barang?.satuan}
                 </TableCell>
                 <TableCell>
@@ -81,7 +91,7 @@ export default async function InventarisPage() {
                 </TableCell>
                 <TableCell className="text-ink-muted">{r.pengajuan?.unit_kerja?.nama ?? "-"}</TableCell>
                 <TableCell className="text-ink-muted">
-                  {formatRupiah((r.master_barang?.harga_estimasi ?? 0) * r.jumlah)}
+                  {formatRupiah(r.jumlah * (r.harga_satuan ?? r.master_barang?.harga_estimasi ?? 0))}
                 </TableCell>
                 <TableCell className="text-ink-muted">{formatTanggal(r.tanggal_masuk)}</TableCell>
               </TableRow>

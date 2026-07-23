@@ -35,6 +35,30 @@ Tercatat otomatis di Inventaris Masuk
 > (`TAHAP_LABEL`, `TAHAP_PENANGGUNG_JAWAB`) — struktur database & kode sudah
 > generik terhadap perubahan itu, tidak perlu bongkar logic inti.
 
+## Pemenuhan Sebagian & Barang Habis Pakai
+
+Dua kasus nyata yang sering kejadian di procurement, keduanya sudah
+didukung:
+
+**Stok penjual terbatas** — di tahap mana pun (MAT-002/003/004), yang
+bertugas boleh mengubah kolom **Dipenuhi** per barang (beda dari **Diminta**),
+isi **Harga Aktual** kalau beda dari estimasi katalog, dan **Keterangan**
+buat menjelaskan alasannya secara narasi (wajib diisi kalau jumlahnya beda).
+Begitu pengajuan disetujui, Inventaris Masuk cuma mencatat jumlah yang
+benar-benar dipenuhi. Kalau ada sisa kekurangan, muncul tombol **Buat
+Pengajuan Susulan** di halaman detail — otomatis bikin pengajuan baru berisi
+sisa kekurangannya saja, tertaut ke pengajuan asal.
+
+**Barang habis pakai vs aset tetap** — tiap barang di Data Master diberi
+label `jenis_barang`. Barang **Habis Pakai** (ATK, dsb — yang dikonsumsi,
+bukan dipinjam-balikkan) direkap terpisah di halaman Laporan ("Rekap
+Konsumsi Barang Habis Pakai") supaya kelihatan pola pemakaiannya dari waktu
+ke waktu, dipakai buat memperkirakan kapan perlu restock. Barang **Aset
+Tetap** (elektronik, furnitur) adalah kandidat yang perlu didaftarkan sebagai
+aset individual di modul Inventaris Rektorat setelah diterima — Logistik
+sendiri tidak melacak nomor seri/kondisi per unit karena itu memang di luar
+tanggung jawabnya (biar tidak tumpang tindih sama modul aset punya tim lain).
+
 ## Stack
 
 | Bagian | Teknologi |
@@ -47,47 +71,31 @@ Tercatat otomatis di Inventaris Masuk
 | Grafik | Recharts |
 | Hosting | Vercel |
 
-## 1. Setup Supabase
+## Cara Setup (Step-by-Step Lengkap)
 
-1. Buat project baru di [supabase.com](https://supabase.com) (paket gratis cukup).
-2. Buka **SQL Editor** → New query → paste seluruh isi `supabase/schema.sql` → **Run**.
-   Ini bikin semua tabel, enum, trigger, RLS policy, dan data master contoh
-   (kategori & unit kerja).
-3. Buka **Authentication → Providers → Email**, matikan **Confirm email**
-   supaya akun baru bisa langsung login tanpa verifikasi email dulu (lebih
-   praktis untuk demo/sidang; boleh dinyalakan lagi kalau mau dipakai serius).
-4. Buka **Project Settings → API**, salin **Project URL** dan **anon public
-   key** — dipakai di langkah berikutnya.
-5. *(Opsional, untuk data contoh)* Daftar 1 akun dulu lewat aplikasi
-   (langkah 3 di bawah), lalu jalankan `supabase/seed-demo-data.sql` di SQL
-   Editor buat dapet 3 contoh pengajuan di berbagai tahap.
-6. Jadikan akun pertamamu sebagai admin lewat SQL Editor:
+Panduan super rinci — tiap klik, tiap command — ada di **[`PANDUAN-SETUP.md`](./PANDUAN-SETUP.md)**.
+Baca itu kalau ini pertama kalinya kamu setup project Supabase + Vercel.
+
+Ringkasan buat yang udah biasa:
+
+1. Bikin project di [supabase.com](https://supabase.com) → jalankan
+   `supabase/schema.sql` di SQL Editor → matikan **Confirm email** di
+   Authentication → Providers → Email.
+2. `npm install` → isi `.env.local` (copy dari `.env.example`) dengan
+   Project URL & anon key dari **Project Settings → API**.
+3. `npm run dev` → daftar akun pertama → jadikan admin lewat SQL:
    ```sql
    update public.profiles set role = 'admin' where full_name = 'Nama Kamu Saat Daftar';
    ```
+4. Push ke GitHub → import di [vercel.com](https://vercel.com) → isi env
+   vars yang sama → Deploy.
 
-## 2. Jalankan di Lokal
-
-```bash
-npm install
-cp .env.example .env.local
-# isi .env.local dengan Project URL & anon key dari Supabase
-npm run dev
-```
-
-Buka `http://localhost:3000`, daftar akun baru lewat tab **Daftar**, lalu
-jadikan admin lewat SQL seperti langkah 6 di atas supaya bisa akses **Data
-Master** & **Pengguna**.
-
-## 3. Deploy ke Vercel
-
-1. Push folder ini ke repo GitHub baru.
-2. Di [vercel.com](https://vercel.com) → **Add New Project** → import repo
-   tersebut.
-3. Isi **Environment Variables**: `NEXT_PUBLIC_SUPABASE_URL` dan
-   `NEXT_PUBLIC_SUPABASE_ANON_KEY` (nilai yang sama seperti `.env.local`).
-4. Deploy. Selesai — tidak perlu server terpisah, semuanya jalan di Vercel +
-   Supabase.
+> **Sudah pernah setup sebelumnya?** Jalankan
+> `supabase/migration-002-pemenuhan-parsial.sql` di SQL Editor project
+> Supabase kamu yang sudah ada — ini nambahin kolom-kolom buat fitur
+> pemenuhan sebagian & klasifikasi barang tanpa perlu setup ulang dari nol.
+> `schema.sql` sudah memuat versi lengkapnya juga, jadi setup baru dari nol
+> otomatis dapat semuanya sekaligus.
 
 ### Supaya project Supabase gratis tidak auto-pause
 
@@ -142,17 +150,18 @@ role lewat halaman **Pengguna**.
 
 ## Yang Belum Dibangun (roadmap lanjutan)
 
-Fondasi (skema, auth, alur MAT-001–004, laporan+PDF) sudah jalan penuh dan
-sudah lolos `npm run build` tanpa error. Beberapa hal ini masih bisa
-ditambahkan kalau ada waktu:
+Fondasi (skema, auth, alur MAT-001–004, pemenuhan sebagian, klasifikasi
+barang, laporan+PDF) sudah jalan penuh dan sudah lolos `npm run build`
+tanpa error. Beberapa hal ini masih bisa ditambahkan kalau ada waktu:
 
 - Notifikasi email tiap perpindahan tahap (Supabase punya slot buat ini,
   tinggal pasang provider seperti Resend).
 - Upload lampiran/dokumen pendukung per pengajuan (Supabase Storage sudah
   aktif di project, tinggal bikin bucket + form upload).
 - Filter tanggal & pencarian teks di halaman Laporan & daftar Pengajuan.
-- Edit/hapus baris barang pada pengajuan yang masih di tahap MAT-001
-  (sekarang barang hanya bisa diisi saat pembuatan awal).
+- Tambah/hapus baris barang pada pengajuan yang masih di tahap MAT-001
+  (sekarang barang hanya bisa diisi saat pembuatan awal — jumlahnya baru
+  bisa disesuaikan mulai MAT-002).
 - Endpoint publik buat modul Inventaris Rektorat "mendengar" data
   `inventaris_masuk` secara real-time (sekarang integrasinya konseptual,
   masing-masing aplikasi tetap standalone sesuai instruksi tugas).

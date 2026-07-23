@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { formatRupiah } from "@/lib/utils";
-import { SATUAN_UMUM, type KategoriBarang, type MasterBarang, type UnitKerja } from "@/lib/types";
+import { SATUAN_UMUM, JENIS_BARANG_LABEL, type JenisBarang, type KategoriBarang, type MasterBarang, type UnitKerja } from "@/lib/types";
 import {
   tambahKategori,
   hapusKategori,
@@ -231,10 +231,12 @@ function MasterBarangTab({ data, kategoriList }: { data: MasterBarang[]; kategor
   const [isPending, startTransition] = useTransition();
   const [kategoriId, setKategoriId] = useState("");
   const [satuan, setSatuan] = useState("Pcs");
+  const [jenisBarang, setJenisBarang] = useState<JenisBarang>("habis_pakai");
 
   function handleSubmit(formData: FormData) {
     formData.set("kategori_id", kategoriId);
     formData.set("satuan", satuan);
+    formData.set("jenis_barang", jenisBarang);
     startTransition(async () => {
       const result = await tambahMasterBarang(formData);
       if (result.error) toast.error(result.error);
@@ -244,6 +246,7 @@ function MasterBarangTab({ data, kategoriList }: { data: MasterBarang[]; kategor
         (document.getElementById("form-barang") as HTMLFormElement)?.reset();
         setKategoriId("");
         setSatuan("Pcs");
+        setJenisBarang("habis_pakai");
       }
     });
   }
@@ -277,6 +280,18 @@ function MasterBarangTab({ data, kategoriList }: { data: MasterBarang[]; kategor
                       {k.nama}
                     </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Jenis Barang</Label>
+              <Select value={jenisBarang} onValueChange={(v) => setJenisBarang(v as JenisBarang)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="habis_pakai">Habis Pakai (ATK, dsb — dikonsumsi)</SelectItem>
+                  <SelectItem value="aset_tetap">Aset Tetap (elektronik, furnitur — dicatat individual)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -315,6 +330,7 @@ function MasterBarangTab({ data, kategoriList }: { data: MasterBarang[]; kategor
             <TableRow>
               <TableHead>Nama</TableHead>
               <TableHead>Kategori</TableHead>
+              <TableHead>Jenis</TableHead>
               <TableHead>Satuan</TableHead>
               <TableHead>Est. Harga</TableHead>
               <TableHead>Status</TableHead>
@@ -325,6 +341,11 @@ function MasterBarangTab({ data, kategoriList }: { data: MasterBarang[]; kategor
               <TableRow key={b.id}>
                 <TableCell className="font-medium">{b.nama}</TableCell>
                 <TableCell className="text-ink-muted">{b.kategori?.nama ?? "-"}</TableCell>
+                <TableCell>
+                  <Badge variant={b.jenis_barang === "aset_tetap" ? "accent" : "neutral"}>
+                    {JENIS_BARANG_LABEL[b.jenis_barang]}
+                  </Badge>
+                </TableCell>
                 <TableCell className="text-ink-muted">{b.satuan}</TableCell>
                 <TableCell className="text-ink-muted">{formatRupiah(b.harga_estimasi)}</TableCell>
                 <TableCell>

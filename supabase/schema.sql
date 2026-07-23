@@ -25,6 +25,8 @@ create type public.status_pengajuan as enum ('berjalan', 'disetujui', 'ditolak')
 
 create type public.aksi_riwayat as enum ('diajukan', 'diverifikasi', 'diproses', 'disetujui', 'ditolak', 'dibatalkan');
 
+create type public.jenis_barang as enum ('habis_pakai', 'aset_tetap');
+
 -- ----------------------------------------------------------------------------
 -- TABEL
 -- ----------------------------------------------------------------------------
@@ -68,6 +70,7 @@ create table public.master_barang (
   nama text not null,
   kategori_id uuid not null references public.kategori_barang(id) on delete restrict,
   satuan text not null default 'Pcs',
+  jenis_barang public.jenis_barang not null default 'habis_pakai',
   harga_estimasi numeric(14, 2),
   deskripsi text,
   aktif boolean not null default true,
@@ -80,6 +83,7 @@ create table public.pengajuan (
   nomor_pengajuan text not null unique,
   pemohon_id uuid not null references public.profiles(id) on delete restrict,
   unit_kerja_id uuid not null references public.unit_kerja(id) on delete restrict,
+  pengajuan_induk_id uuid references public.pengajuan(id) on delete set null,
   tanggal_pengajuan date not null default current_date,
   tahap_saat_ini public.tahap_pengajuan not null default 'MAT-001',
   status public.status_pengajuan not null default 'berjalan',
@@ -96,9 +100,17 @@ create table public.pengajuan_item (
   pengajuan_id uuid not null references public.pengajuan(id) on delete cascade,
   master_barang_id uuid not null references public.master_barang(id) on delete restrict,
   jumlah integer not null check (jumlah > 0),
+  jumlah_disetujui integer check (jumlah_disetujui is null or jumlah_disetujui >= 0),
+  harga_aktual numeric(14, 2),
+  keterangan_pemenuhan text,
   catatan text,
   created_at timestamptz not null default now()
 );
+
+comment on column public.pengajuan_item.jumlah_disetujui is
+  'Jumlah yang benar-benar dipenuhi/disetujui, bisa lebih kecil dari jumlah (diminta) kalau stok penjual terbatas. NULL berarti belum diproses, dianggap = jumlah.';
+comment on column public.pengajuan_item.keterangan_pemenuhan is
+  'Narasi penjelasan dari Staf Logistik/Pimpinan, mis. alasan pemenuhan sebagian.';
 
 -- riwayat_pengajuan: jejak audit tiap perpindahan tahap (siapa, kapan, catatan apa)
 create table public.riwayat_pengajuan (
@@ -120,14 +132,19 @@ create table public.inventaris_masuk (
   pengajuan_item_id uuid not null references public.pengajuan_item(id) on delete restrict,
   master_barang_id uuid not null references public.master_barang(id) on delete restrict,
   jumlah integer not null,
+  harga_satuan numeric(14, 2),
   tanggal_masuk date not null default current_date,
   created_at timestamptz not null default now()
 );
+
+comment on column public.inventaris_masuk.harga_satuan is
+  'Harga per satuan yang dikunci saat barang diterima (harga_aktual kalau diisi, kalau tidak dari harga_estimasi katalog saat itu) — supaya laporan historis tidak berubah kalau harga katalog berubah belakangan.';
 
 create index pengajuan_pemohon_idx on public.pengajuan(pemohon_id);
 create index pengajuan_unit_idx on public.pengajuan(unit_kerja_id);
 create index pengajuan_status_idx on public.pengajuan(status);
 create index pengajuan_tahap_idx on public.pengajuan(tahap_saat_ini);
+create index pengajuan_induk_idx on public.pengajuan(pengajuan_induk_id);
 create index pengajuan_item_pengajuan_idx on public.pengajuan_item(pengajuan_id);
 create index pengajuan_item_barang_idx on public.pengajuan_item(master_barang_id);
 create index riwayat_pengajuan_idx on public.riwayat_pengajuan(pengajuan_id);
@@ -270,7 +287,8 @@ create policy "master_barang writable by staff"
 create policy "pengajuan viewable by authenticated users"
   on public.pengajuan for select to authenticated using (true);
 create policy "pengajuan insertable by authenticated users"
-  on public.pengajuan for insert to authenticated with check (auth.uid() = pemohon_id);
+  on public.pengajuan for insert to authenticated
+  with check (auth.uid() = pemohon_id or public.is_staff_or_above());
 create policy "pengajuan updatable by staff or owner"
   on public.pengajuan for update to authenticated
   using (public.is_staff_or_above() or auth.uid() = pemohon_id);
@@ -289,6 +307,10 @@ create policy "pengajuan_item deletable by owner or staff"
     public.is_staff_or_above()
     or exists (select 1 from public.pengajuan where id = pengajuan_id and pemohon_id = auth.uid())
   );
+create policy "pengajuan_item updatable by staff"
+  on public.pengajuan_item for update to authenticated
+  using (public.is_staff_or_above())
+  with check (public.is_staff_or_above());
 
 create policy "riwayat_pengajuan viewable by authenticated users"
   on public.riwayat_pengajuan for select to authenticated using (true);
@@ -321,13 +343,13 @@ insert into public.unit_kerja (nama, kode) values
   ('Bagian Tata Usaha', 'BTU'),
   ('Perpustakaan', 'PPS');
 
-insert into public.master_barang (nama, kategori_id, satuan, harga_estimasi) values
-  ('Kertas HVS A4 80gr', (select id from public.kategori_barang where kode_prefix = 'ATK'), 'Rim', 55000),
-  ('Tinta Printer Hitam', (select id from public.kategori_barang where kode_prefix = 'ATK'), 'Botol', 85000),
-  ('Laptop Kerja Standar', (select id from public.kategori_barang where kode_prefix = 'ELK'), 'Unit', 8500000),
-  ('Proyektor', (select id from public.kategori_barang where kode_prefix = 'ELK'), 'Unit', 4200000),
-  ('Kursi Kerja', (select id from public.kategori_barang where kode_prefix = 'FUR'), 'Unit', 650000),
-  ('Meja Kerja', (select id from public.kategori_barang where kode_prefix = 'FUR'), 'Unit', 950000);
+insert into public.master_barang (nama, kategori_id, satuan, jenis_barang, harga_estimasi) values
+  ('Kertas HVS A4 80gr', (select id from public.kategori_barang where kode_prefix = 'ATK'), 'Rim', 'habis_pakai', 55000),
+  ('Tinta Printer Hitam', (select id from public.kategori_barang where kode_prefix = 'ATK'), 'Botol', 'habis_pakai', 85000),
+  ('Laptop Kerja Standar', (select id from public.kategori_barang where kode_prefix = 'ELK'), 'Unit', 'aset_tetap', 8500000),
+  ('Proyektor', (select id from public.kategori_barang where kode_prefix = 'ELK'), 'Unit', 'aset_tetap', 4200000),
+  ('Kursi Kerja', (select id from public.kategori_barang where kode_prefix = 'FUR'), 'Unit', 'aset_tetap', 650000),
+  ('Meja Kerja', (select id from public.kategori_barang where kode_prefix = 'FUR'), 'Unit', 'aset_tetap', 950000);
 
 -- Catatan: baris di public.profiles otomatis kebuat lewat trigger di atas
 -- begitu ada yang daftar lewat halaman /login. Untuk jadiin user pertama

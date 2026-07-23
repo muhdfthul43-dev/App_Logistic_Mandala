@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { StatusBadge } from "@/components/status-badge";
 import { StageTrackerMini } from "@/components/stage-tracker";
-import { formatTanggal } from "@/lib/utils";
+import { formatRupiah, formatTanggal } from "@/lib/utils";
 import type { Pengajuan } from "@/lib/types";
 
 export default async function LaporanUnitDetailPage({ params }: { params: Promise<{ unitId: string }> }) {
@@ -30,6 +30,19 @@ export default async function LaporanUnitDetailPage({ params }: { params: Promis
   const disetujui = rows.filter((p) => p.status === "disetujui").length;
   const berjalan = rows.filter((p) => p.status === "berjalan").length;
   const ditolak = rows.filter((p) => p.status === "ditolak").length;
+
+  const pengajuanIdDisetujui = rows.filter((p) => p.status === "disetujui").map((p) => p.id);
+  let totalTerealisasi = 0;
+  if (pengajuanIdDisetujui.length > 0) {
+    const { data: inventarisRows } = await supabase
+      .from("inventaris_masuk")
+      .select("jumlah, harga_satuan, master_barang:master_barang_id(harga_estimasi)")
+      .in("pengajuan_id", pengajuanIdDisetujui);
+    totalTerealisasi = (inventarisRows ?? []).reduce(
+      (s, r) => s + r.jumlah * (r.harga_satuan ?? (r.master_barang as unknown as { harga_estimasi: number | null } | null)?.harga_estimasi ?? 0),
+      0
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -54,7 +67,7 @@ export default async function LaporanUnitDetailPage({ params }: { params: Promis
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Card className="p-5">
           <p className="text-sm text-ink-muted">Total</p>
           <p className="font-display text-2xl font-semibold text-ink">{rows.length}</p>
@@ -70,6 +83,10 @@ export default async function LaporanUnitDetailPage({ params }: { params: Promis
         <Card className="p-5">
           <p className="text-sm text-ink-muted">Ditolak</p>
           <p className="font-display text-2xl font-semibold text-bad">{ditolak}</p>
+        </Card>
+        <Card className="border-accent/30 p-5">
+          <p className="text-sm text-accent">Terealisasi</p>
+          <p className="font-display text-xl font-semibold text-ink">{formatRupiah(totalTerealisasi)}</p>
         </Card>
       </div>
 
