@@ -258,24 +258,25 @@ export function FormTransaksi({ initialData, masterBarang }: { initialData?: any
                   />
                 </div>
 
-                <div className="space-y-1.5 md:col-span-2">
-                  <Label>Satuan & Jenis</Label>
-                  <div className="flex gap-2">
-                    <Select value={item.satuan} onValueChange={(v) => updateItem(idx, 'satuan', v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {SATUAN_UMUM.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <Select value={item.jenis_barang} onValueChange={(v) => updateItem(idx, 'jenis_barang', v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(JENIS_BARANG_LABEL).map(([k, v]) => (
-                          <SelectItem key={k} value={k}>{v.slice(0,2)}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div className="space-y-1.5 md:col-span-1">
+                  <Label>Satuan</Label>
+                  <Select value={item.satuan} onValueChange={(v) => updateItem(idx, 'satuan', v)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {SATUAN_UMUM.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5 md:col-span-1">
+                  <Label>Jenis Default</Label>
+                  <Select value={item.jenis_barang} onValueChange={(v) => updateItem(idx, 'jenis_barang', v)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(JENIS_BARANG_LABEL).map(([k, v]) => (
+                        <SelectItem key={k} value={k}>{v}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 {/* Baris kedua untuk angka & tanggal */}
