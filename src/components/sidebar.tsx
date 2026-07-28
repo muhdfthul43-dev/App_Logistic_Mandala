@@ -6,25 +6,22 @@ import {
   LayoutDashboard,
   ClipboardList,
   FileBarChart,
-  Boxes,
   Database,
-  Users,
   LogOut,
+  CheckCircle,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import type { Profile } from "@/lib/types";
-import { ROLE_LABEL } from "@/lib/types";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: null },
-  { href: "/pengajuan", label: "Pengajuan", icon: ClipboardList, roles: null },
-  { href: "/laporan", label: "Laporan", icon: FileBarChart, roles: null },
-  { href: "/inventaris", label: "Inventaris Masuk", icon: Boxes, roles: null },
-  { href: "/master-data", label: "Data Master", icon: Database, roles: ["admin", "staff_logistik"] },
-  { href: "/pengguna", label: "Pengguna", icon: Users, roles: ["admin"] },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/berjalan", label: "Sedang Berjalan", icon: ClipboardList },
+  { href: "/selesai", label: "Selesai (MAT-004)", icon: CheckCircle },
+  { href: "/master", label: "Master Barang", icon: Database },
+  { href: "/laporan", label: "Laporan & Cetak", icon: FileBarChart },
 ] as const;
 
 export function Sidebar({
@@ -66,8 +63,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-        {NAV_ITEMS.filter((item) => !item.roles || (item.roles as readonly string[]).includes(profile.role)).map(
-          (item) => {
+        {NAV_ITEMS.map((item) => {
             const active = pathname === item.href || pathname.startsWith(item.href + "/");
             const Icon = item.icon;
             return (
@@ -93,7 +89,7 @@ export function Sidebar({
       <div className="border-t border-white/10 p-3">
         <div className="mb-2 rounded-lg bg-sidebar-hover px-3 py-2.5">
           <p className="truncate text-sm font-medium text-sidebar-foreground">{profile.full_name}</p>
-          <p className="text-xs text-sidebar-muted">{ROLE_LABEL[profile.role]}</p>
+          <p className="text-xs text-sidebar-muted">Administrator</p>
         </div>
         <button
           onClick={handleLogout}
